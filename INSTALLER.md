@@ -1,6 +1,6 @@
 # Windows installer
 
-Download **ClipBridge-Setup-0.7.1.exe** from the website and run it. Setup installs the complete Windows app and adds ClipBridge to Start. A desktop shortcut and Explorer's Send to shortcut are optional. No ZIP extraction or Python installation is needed.
+Download **ClipBridge-Setup-0.7.1.exe** from the website and run it. Setup installs the complete Windows app, adds ClipBridge to Start, and enables starting ClipBridge in the system tray when Windows starts (can be unchecked during setup). A desktop shortcut and Explorer's Send to shortcut are optional. No ZIP extraction or Python installation is needed.
 
 Installation is for the current Windows user, in `%LOCALAPPDATA%\Programs\ClipBridge`. Pairing, settings, downloaded voice models and received files remain in `%LOCALAPPDATA%\ClipBridge`. Updating or uninstalling the program leaves that data in place.
 

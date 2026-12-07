@@ -31,8 +31,14 @@ SetupMutex=ClipBridgeSetupInstaller
 VersionInfoVersion={#AppVersion}
 
 [Tasks]
+Name: startup; Description: "Start ClipBridge in the system tray when Windows starts"
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: sendto; Description: "Add Share to My Phone to Explorer's Send to menu"; Flags: unchecked
+
+[Registry]
+; Preserve a startup entry later redirected to a portable copy. Remove it
+; ourselves at uninstall (or when deselected) only when it belongs to this installation.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ClipBridge"; ValueData: """{app}\ClipBridge-PC.exe"" --tray"; Tasks: startup
 
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -48,6 +54,26 @@ Name: "{userappdata}\Microsoft\Windows\SendTo\Share to My Phone (ClipBridge)"; F
 Filename: "{app}\ClipBridge-PC.exe"; Description: "Open ClipBridge"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanLaunchClipBridge
 
 [Code]
+const
+  RunSubkey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  RunValueName = 'ClipBridge';
+
+function StartupCommand: String;
+begin
+  Result := '"' + ExpandConstant('{app}\ClipBridge-PC.exe') + '" --tray';
+end;
+
+procedure RemoveOwnedStartupEntry;
+var
+  CurrentValue: String;
+begin
+  if RegQueryStringValue(HKCU, RunSubkey, RunValueName, CurrentValue) then
+  begin
+    if CompareText(CurrentValue, StartupCommand) = 0 then
+      RegDeleteValue(HKCU, RunSubkey, RunValueName);
+  end;
+end;
+
 function CanLaunchClipBridge: Boolean;
 begin
   Result := FindWindowByWindowName('ClipBridge') = 0;
@@ -59,12 +85,19 @@ begin
     WizardForm.FinishedLabel.Caption := 'ClipBridge is installed. Quit the older ClipBridge from its system tray menu, then open ClipBridge from Start.';
 end;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('startup') then
+    RemoveOwnedStartupEntry;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Shell, Link: Variant;
   Shortcut: String;
 begin
   if CurUninstallStep <> usUninstall then exit;
+  RemoveOwnedStartupEntry;
   Shortcut := ExpandConstant('{userappdata}\Microsoft\Windows\SendTo\Share to My Phone (ClipBridge).lnk');
   if not FileExists(Shortcut) then exit;
   try

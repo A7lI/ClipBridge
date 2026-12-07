@@ -12,6 +12,8 @@ import zipfile
 
 APP_ID = '{C76D5B54-78B0-4C5C-962E-C56DACF1F657}_is1'
 REGISTRY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + APP_ID
+RUN_REGISTRY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+RUN_VALUE = 'ClipBridge'
 
 
 def folder(identity):
@@ -27,6 +29,15 @@ def registered():
             return True
     except FileNotFoundError:
         return False
+
+
+def startup_entry():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REGISTRY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            value, _ = winreg.QueryValueEx(key, RUN_VALUE)
+            return value
+    except FileNotFoundError:
+        return None
 
 
 def contents(path):
@@ -63,8 +74,8 @@ def main():
     settings = Path(os.environ['LOCALAPPDATA']) / 'ClipBridge/settings.json'
     assert not registered(), 'A real ClipBridge installation already exists; use a clean Windows test account'
     assert not target.exists() and not start_group.exists() and not desktop_link.exists(), 'Test paths must be unused'
-    saved_settings, saved_sendto = contents(settings), contents(sendto)
-    tasks = 'desktopicon' + (',sendto' if saved_sendto is None else '')
+    saved_settings, saved_sendto, saved_startup = contents(settings), contents(sendto), startup_entry()
+    tasks = 'desktopicon' + (',startup' if saved_startup is None else '') + (',sendto' if saved_sendto is None else '')
     installer = args.installer.resolve()
     uninstaller = target / 'unins000.exe'
     executable = target / 'ClipBridge-PC.exe'
@@ -84,6 +95,10 @@ def main():
             check_link(sendto, executable)
         else:
             assert contents(sendto) == saved_sendto
+        if saved_startup is None:
+            assert startup_entry() == f'"{executable}" --tray'
+        else:
+            assert startup_entry() == saved_startup
         report = scratch / 'runtime.json'
         run(executable, '--check', report)
         assert json.loads(report.read_text('utf-8'))['ok']
@@ -103,6 +118,7 @@ def main():
     assert not registered() and not executable.exists()
     assert not (start_group / 'ClipBridge.lnk').exists() and not desktop_link.exists()
     assert contents(sendto) == saved_sendto
+    assert startup_entry() == saved_startup
     assert contents(settings) == saved_settings
     assert sentinel.read_text('utf-8') == 'Keep user files during uninstall'
     sentinel.unlink()
