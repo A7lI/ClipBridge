@@ -1,5 +1,7 @@
 import { qrcode } from './vendor/qrcode.mjs';
 
+let scanCanvas;
+
 export function drawQR(canvas, value) {
   try {
     const code = qrcode(0, 'L'); code.addData(value); code.make();
@@ -13,18 +15,23 @@ export function drawQR(canvas, value) {
   } catch { canvas.hidden = true; }
 }
 
-export function readQR(image, width, height) {
-  const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 1600 / Math.max(width, height));
-  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  return window.jsQR(pixels.data, pixels.width, pixels.height)?.data;
+export function readQR(image, width, height, maxDim = 1600) {
+  if (!width || !height) return null;
+  if (!scanCanvas) scanCanvas = document.createElement('canvas');
+  const scale = Math.min(1, maxDim / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  if (scanCanvas.width !== w || scanCanvas.height !== h) {
+    scanCanvas.width = w; scanCanvas.height = h;
+  }
+  const context = scanCanvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, w, h);
+  const pixels = context.getImageData(0, 0, w, h);
+  return window.jsQR(pixels.data, pixels.width, pixels.height)?.data || null;
 }
 
 export async function readQRPhoto(file) {
   const image = new Image(), url = URL.createObjectURL(file);
-  try { image.src = url; await image.decode(); return readQR(image, image.naturalWidth, image.naturalHeight); }
+  try { image.src = url; await image.decode(); return readQR(image, image.naturalWidth, image.naturalHeight, 1600); }
   finally { URL.revokeObjectURL(url); }
 }

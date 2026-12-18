@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(dp(16)+bars.left,dp(12)+bars.top,dp(16)+bars.right,dp(10)+bars.bottom);return insets;});
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);root.addView(header,new LinearLayout.LayoutParams(-1,dp(52)));
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_bridge);header.addView(logo,new LinearLayout.LayoutParams(dp(38),dp(38)));
-        TextView heading=text("ClipBridge.",23,FG);heading.setTypeface(null,Typeface.BOLD);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1);hp.setMargins(dp(10),0,0,0);header.addView(heading,hp);header.addView(text("0.7.1",12,MUTED));
+        TextView heading=text("ClipBridge.",23,FG);heading.setTypeface(null,Typeface.BOLD);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1);hp.setMargins(dp(10),0,0,0);header.addView(heading,hp);header.addView(text("0.7.2",12,MUTED));
         pages=new ViewFlipper(this);root.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout share=page();
         LinearLayout phone=card(share,"Phone to phone");phone.addView(text("iPhone + Android · Nearby or online",12,MUTED));button(phone,"Start sharing  ↗",()->startActivity(new Intent(this,PhoneShareActivity.class)));

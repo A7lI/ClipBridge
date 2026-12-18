@@ -8,14 +8,18 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
 
-/** The shared phone UI, with bounded native saving and clipboard access. */
+/** The shared phone UI, with bounded native saving, clipboard, and share access. */
 public class PhoneShareActivity extends Activity {
     static final String HOME="https://www.a7li.dev/apps/clipbridge/web/phone.html";
+    static final int SAVE_CHUNK=256*1024;
+    static final int MAX_TEXT=64*1024;
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private PermissionRequest camera;
@@ -25,9 +29,15 @@ public class PhoneShareActivity extends Activity {
     static boolean invitation(String value){try{Uri uri=Uri.parse(value);return allowed(uri)&&("/apps/clipbridge/web/phone.html".equals(uri.getPath())||"/apps/clipbridge/web/phone".equals(uri.getPath()))&&uri.getFragment()!=null;}catch(Exception e){return false;}}
 
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().setStatusBarColor(MainActivity.BG);getWindow().setNavigationBarColor(MainActivity.BG);
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setStatusBarColor(MainActivity.BG);getWindow().setNavigationBarColor(MainActivity.BG);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(MainActivity.BG);
-        root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            return insets;
+        });
         LinearLayout bar=new LinearLayout(this);root.addView(bar);
         bar.setPadding(12,8,12,8);Ui.action(bar,"← Back",()->finish(),false);
         Ui.action(bar,"Saved files",()->startActivity(new Intent(this,FilesActivity.class)),false);
@@ -72,20 +82,21 @@ public class PhoneShareActivity extends Activity {
         private long expected,written;
         private boolean copy;
         synchronized void clear(){if(output!=null)try{output.close();}catch(IOException ignored){}output=null;if(temporary!=null)temporary.delete();temporary=null;ticket=null;}
+        @JavascriptInterface public int chunkSize(){return SAVE_CHUNK;}
         @JavascriptInterface public synchronized String beginSave(String filename,String mime,long size,boolean copyAfter){
             if(ticket!=null||size<0||size>Transfers.LIMIT)return "";
-            try{temporary=File.createTempFile("phone-save-",".tmp",getCacheDir());output=new FileOutputStream(temporary);ticket=UUID.randomUUID().toString();name=Transfers.safeName(filename);type=mime!=null&&mime.length()<128&&mime.matches("[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+")?mime:"application/octet-stream";expected=size;written=0;copy=copyAfter;return ticket;}catch(IOException e){clear();return "";}
+            try{temporary=File.createTempFile("phone-save-",".tmp",getCacheDir());output=new BufferedOutputStream(new FileOutputStream(temporary),SAVE_CHUNK);ticket=UUID.randomUUID().toString();name=Transfers.safeName(filename);type=mime!=null&&mime.length()<128&&mime.matches("[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+")?mime:"application/octet-stream";expected=size;written=0;copy=copyAfter;return ticket;}catch(IOException e){clear();return "";}
         }
         @JavascriptInterface public synchronized boolean appendSave(String id,String encoded){
-            if(ticket==null||!ticket.equals(id)||encoded==null||encoded.length()>24000)return false;
-            try{byte[] raw=Base64.decode(encoded,Base64.NO_WRAP);if(raw.length==0||raw.length>16384||written+raw.length>expected)return false;output.write(raw);written+=raw.length;return true;}catch(Exception e){clear();return false;}
+            if(ticket==null||!ticket.equals(id)||encoded==null||encoded.length()>360000)return false;
+            try{byte[] raw=Base64.decode(encoded,Base64.NO_WRAP);if(raw.length==0||raw.length>SAVE_CHUNK||written+raw.length>expected)return false;output.write(raw);written+=raw.length;return true;}catch(Exception e){clear();return false;}
         }
         @JavascriptInterface public synchronized void cancelSave(String id){if(ticket!=null&&ticket.equals(id))clear();}
         @JavascriptInterface public synchronized boolean finishSave(String id){
             if(ticket==null||!ticket.equals(id)||written!=expected)return false;
             Uri uri=null;
             try{
-                output.close();output=null;
+                output.flush();output.close();output=null;
                 ContentValues values=new ContentValues();values.put(MediaStore.Downloads.DISPLAY_NAME,name);values.put(MediaStore.Downloads.MIME_TYPE,type);values.put(MediaStore.Downloads.RELATIVE_PATH,Downloads.FOLDER);values.put(MediaStore.Downloads.IS_PENDING,1);
                 uri=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException();
                 try(InputStream in=new FileInputStream(temporary);OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IOException();Transfers.copy(in,out,Transfers.LIMIT);}
@@ -96,6 +107,29 @@ public class PhoneShareActivity extends Activity {
             }catch(Exception e){if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(Exception ignored){}toast("Could not save this file. Free storage space and try again.");return false;}
             finally{clear();}
         }
-        @JavascriptInterface public void copyText(String text){if(text!=null&&text.length()<=4096)runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(remote(ClipData.newPlainText("ClipBridge",text))));}
+        @JavascriptInterface public void copyText(String text){if(text!=null&&text.length()<=MAX_TEXT)runOnUiThread(()->getSystemService(ClipboardManager.class).setPrimaryClip(remote(ClipData.newPlainText("ClipBridge",text))));}
+        @JavascriptInterface public String readText(){
+            try{
+                ClipboardManager cm=getSystemService(ClipboardManager.class);
+                if(cm==null||!cm.hasPrimaryClip())return "";
+                ClipData clip=cm.getPrimaryClip();
+                if(clip==null||clip.getItemCount()==0)return "";
+                CharSequence value=clip.getItemAt(0).coerceToText(PhoneShareActivity.this);
+                if(value==null)return "";
+                String text=value.toString();
+                return text.length()<=MAX_TEXT?text:"";
+            }catch(Exception e){return "";}
+        }
+        @JavascriptInterface public boolean shareText(String title,String text){
+            if(text==null||text.isEmpty()||text.length()>MAX_TEXT)return false;
+            final String subject=title==null?"ClipBridge":title;
+            runOnUiThread(()->{
+                try{
+                    Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,subject).putExtra(Intent.EXTRA_TEXT,text);
+                    startActivity(Intent.createChooser(send,subject));
+                }catch(Exception ignored){toast("No sharing app available.");}
+            });
+            return true;
+        }
     }
 }

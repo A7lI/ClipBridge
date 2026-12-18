@@ -2,18 +2,33 @@ let receivedFiles = [];
 let urls = [];
 let nativeSaving = false;
 
+function encodeBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 4096) {
+    out += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 4096, bytes.length)));
+  }
+  return btoa(out);
+}
+
 async function saveAndroid(file, copy, say) {
   if (nativeSaving) { say('Wait for the current file to finish saving.'); return; }
   nativeSaving = true;
   const bridge = window.ClipBridgePhone;
+  const step = typeof bridge.chunkSize === 'function' ? Math.min(262144, Math.max(16384, Number(bridge.chunkSize()) || 16384)) : 16384;
   let ticket;
   try {
     ticket = bridge.beginSave(file.name, file.type, file.size, copy);
     if (!ticket) throw new Error('Could not start saving. Check free storage space.');
-    for (let offset = 0; offset < file.size; offset += 16384) {
-      const bytes = new Uint8Array(await file.slice(offset, offset + 16384).arrayBuffer());
-      if (!bridge.appendSave(ticket, btoa(String.fromCharCode(...bytes)))) throw new Error('Could not save the complete file.');
-      if (offset % (512 * 1024) === 0) { say(`Saving ${(offset / 1024 / 1024).toFixed(1)} of ${(file.size / 1024 / 1024).toFixed(1)} MB…`); await new Promise(resolve => setTimeout(resolve, 0)); }
+    let lastYield = performance.now();
+    for (let offset = 0; offset < file.size; offset += step) {
+      const bytes = new Uint8Array(await file.slice(offset, offset + step).arrayBuffer());
+      if (!bridge.appendSave(ticket, encodeBase64(bytes))) throw new Error('Could not save the complete file.');
+      const now = performance.now();
+      if (now - lastYield >= 80) {
+        lastYield = now;
+        say(`Saving ${(offset / 1024 / 1024).toFixed(1)} of ${(file.size / 1024 / 1024).toFixed(1)} MB…`);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
     }
     if (!bridge.finishSave(ticket)) throw new Error('Could not finish saving the file.');
     say(copy ? 'Saved in Downloads/ClipBridge and copied for pasting.' : 'Saved in Downloads/ClipBridge.');
